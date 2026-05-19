@@ -55,6 +55,7 @@ class Config:
     state_reversed_new_cell_intensity_min: float = _env_float(
         "STATE_REVERSED_NEW_CELL_INTENSITY_MIN", 0.5
     )
+    state_reversed_min_supersedes: int = _env_int("STATE_REVERSED_MIN_SUPERSEDES", 2)
 
     def half_life_days(self, period: str) -> int:
         return {

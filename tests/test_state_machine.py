@@ -121,39 +121,78 @@ def test_mid_reversal_watch_skipped_when_only_short_period_opposing_events():
     assert state.state == "short_conflict"
 
 
-def test_reversed_when_historical_cell_superseded_by_active_mid_or_long():
+def test_reversed_requires_at_least_two_qualifying_supersedes():
+    """A single supersede is only mid_reversal_watch; two qualifying supersedes promote to reversed."""
     store = InMemoryStore()
-    new_dom = _cell(period="long", direction="negative", intensity=0.8, suffix="_dom")
-    store.upsert_cell(new_dom)
-    old_hist = _cell(
-        period="mid",
-        direction="positive",
-        intensity=0.05,
-        status="historical",
-        superseded_by=new_dom.cell_id,
-        suffix="_old",
-    )
-    store.upsert_cell(old_hist)
+    # Two negative long cells (different themes), each superseding a historical positive cell.
+    for theme in ("产业扶持", "市场监管"):
+        new_dom = _cell(
+            theme=theme,
+            period="long",
+            direction="negative",
+            intensity=0.8,
+            suffix=f"_dom_{theme}",
+        )
+        store.upsert_cell(new_dom)
+        store.upsert_cell(
+            _cell(
+                theme=theme,
+                period="mid",
+                direction="positive",
+                intensity=0.05,
+                status="historical",
+                superseded_by=new_dom.cell_id,
+                suffix=f"_hist_{theme}",
+            )
+        )
     state = state_machine.compute_state("光伏设备", store, _detect("光伏设备", store), NOW)
     assert state.state == "reversed"
 
 
+def test_single_supersede_only_mid_reversal_watch():
+    """A single direction flip is not enough on its own to flip the whole industry."""
+    store = InMemoryStore()
+    new_dom = _cell(period="long", direction="negative", intensity=0.8, suffix="_dom")
+    store.upsert_cell(new_dom)
+    store.upsert_cell(
+        _cell(
+            period="mid",
+            direction="positive",
+            intensity=0.05,
+            status="historical",
+            superseded_by=new_dom.cell_id,
+            suffix="_old",
+        )
+    )
+    state = state_machine.compute_state("光伏设备", store, _detect("光伏设备", store), NOW)
+    assert state.state != "reversed"
+
+
 def test_reversed_takes_precedence_over_reversal_watch():
     store = InMemoryStore()
-    # Set up both: a superseded historical AND active opposing events trigger watch
-    new_dom = _cell(period="long", direction="negative", intensity=0.8, suffix="_dom")
+    # Two qualifying supersedes (different themes) so we cross the threshold.
     weak_pos = _cell(period="mid", direction="positive", intensity=0.2, suffix="_weak")
-    historical = _cell(
-        period="mid",
-        direction="positive",
-        intensity=0.05,
-        status="historical",
-        superseded_by=new_dom.cell_id,
-        suffix="_hist",
-    )
-    store.upsert_cell(new_dom)
     store.upsert_cell(weak_pos)
-    store.upsert_cell(historical)
+    for theme in ("产业扶持", "市场监管"):
+        new_dom = _cell(
+            theme=theme,
+            period="long",
+            direction="negative",
+            intensity=0.8,
+            suffix=f"_dom_{theme}",
+        )
+        store.upsert_cell(new_dom)
+        store.upsert_cell(
+            _cell(
+                theme=theme,
+                period="mid",
+                direction="positive",
+                intensity=0.05,
+                status="historical",
+                superseded_by=new_dom.cell_id,
+                suffix=f"_hist_{theme}",
+            )
+        )
     # Also inject events that would have triggered mid_reversal_watch otherwise
     for i in range(3):
         store.put_event(_ev(f"neg_{i}", direction="negative", period="mid",

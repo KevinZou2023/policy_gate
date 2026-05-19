@@ -72,12 +72,11 @@ def _decide_state(
     mid_bias: float,
     short_bias: float,
 ) -> State:
-    # 1. reversed — true direction flip in mid+ period, where the new dominant cell
-    #    is itself a substantial signal (intensity above threshold) AND its direction
-    #    matches the current bias of its period. This avoids letting a tiny isolated
-    #    supersede flip the whole industry's state.
+    # Count qualifying supersedes (direction flip in mid+ period, substantial new cell
+    # intensity, new direction aligns with that period's current bias).
     period_bias = {"long": long_bias, "mid": mid_bias, "short": short_bias}
     min_intensity = CONFIG.state_reversed_new_cell_intensity_min
+    qualifying = 0
     for h in store.find_cells(industry=industry, statuses=("historical",)):
         if not h.superseded_by:
             continue
@@ -85,17 +84,22 @@ def _decide_state(
         if not new_cell or new_cell.status != "active":
             continue
         if h.direction == new_cell.direction:
-            continue  # not a true direction flip
+            continue
         if _PERIOD_RANK[new_cell.period] < _PERIOD_RANK["mid"]:
-            continue  # short reversal alone doesn't move the industry
+            continue
         if new_cell.intensity < min_intensity:
-            continue  # the new cell isn't a substantial signal
+            continue
         new_sign = 1 if new_cell.direction == "positive" else -1
         if period_bias[new_cell.period] * new_sign > 0:
-            return "reversed"
+            qualifying += 1
 
-    # 2. mid_reversal_watch — accumulating opposing events in window for any active cell
-    if _check_reversal_watch(industry, store, now):
+    # 1. reversed — needs MULTIPLE qualifying supersedes (industry-wide direction shift)
+    if qualifying >= CONFIG.state_reversed_min_supersedes:
+        return "reversed"
+
+    # 2. mid_reversal_watch — at least one supersede already happened (transition in flight),
+    #    or accumulating mid+ opposing evidence against an active cell in the window.
+    if qualifying >= 1 or _check_reversal_watch(industry, store, now):
         return "mid_reversal_watch"
 
     # 3. short_conflict — only short direction opposes mid/long net

@@ -80,13 +80,26 @@ def test_e2e_short_conflict_then_reversal_watch_then_reversed():
     state_c = tick_industry("光伏设备", datetime(2024, 4, 10, tzinfo=UTC), store)
     assert state_c.state in ("mid_reversal_watch", "reversed")
 
-    # Step D: add a strong long negative — should clinch reversal
+    # Step D: a second theme also gets superseded — two qualifying supersedes
+    # are required for the industry to be considered reversed
     ingest_events(
         [_ev("long_neg", direction="negative", period="long", strength=0.9,
              pub_date=datetime(2024, 5, 1, tzinfo=UTC))],
         store,
     )
-    state_d = tick_industry("光伏设备", datetime(2024, 5, 5, tzinfo=UTC), store)
+    # Second theme: pre-seed a weak positive long cell, then push 3 strong negs
+    ingest_events(
+        [_ev("base2", period="long", strength=0.4, theme="t2",
+             pub_date=datetime(2024, 1, 1, tzinfo=UTC))],
+        store,
+    )
+    for i in range(3):
+        ingest_events(
+            [_ev(f"t2_neg_{i}", direction="negative", period="long", strength=0.9, theme="t2",
+                 pub_date=datetime(2024, 5, 1 + i, tzinfo=UTC))],
+            store,
+        )
+    state_d = tick_industry("光伏设备", datetime(2024, 5, 10, tzinfo=UTC), store)
     assert state_d.state == "reversed"
 
 

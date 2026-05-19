@@ -58,6 +58,43 @@ def test_table_full_coverage(state_name, action, expected_action, expected_mult,
     assert adj.reason  # non-empty
 
 
+def test_reversed_to_positive_boosts_buy():
+    """Industry reversed to a now-positive stance (e.g. 房地产 policy loosening) → BUY follows."""
+    s = PolicyState(
+        industry="房地产",
+        state="reversed",
+        long_bias=1.0,
+        mid_bias=1.0,
+        short_bias=0.0,
+        confidence=1.0,
+        snapshot_at=NOW,
+    )
+    adj = trade_gate.judge(s, "BUY")
+    assert adj.adjusted_action == "BUY"
+    assert adj.confidence_multiplier == pytest.approx(1.3)
+    assert adj.veto is False
+
+    adj_sell = trade_gate.judge(s, "SELL")
+    assert adj_sell.adjusted_action == "HOLD"
+    assert adj_sell.veto is True
+
+
+def test_reversed_to_negative_vetoes_buy():
+    """Plan archetype: positive→negative industry-wide reversal vetoes BUY."""
+    s = PolicyState(
+        industry="光伏设备",
+        state="reversed",
+        long_bias=-1.0,
+        mid_bias=-1.0,
+        short_bias=0.0,
+        confidence=1.0,
+        snapshot_at=NOW,
+    )
+    adj = trade_gate.judge(s, "BUY")
+    assert adj.adjusted_action == "HOLD"
+    assert adj.veto is True
+
+
 def test_mid_reversal_watch_buy_high_confidence_forces_hold():
     s = _state("mid_reversal_watch", confidence=0.9)
     adj = trade_gate.judge(s, "BUY")
