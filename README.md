@@ -77,7 +77,8 @@ TradeAdjustment (action 调整 + confidence_multiplier + veto)
 ## 安装 & 测试
 
 ```powershell
-cd E:\policy_gate
+git clone https://github.com/KevinZou2023/policy_gate.git
+cd policy_gate
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
@@ -86,7 +87,9 @@ copy .env.example .env
 pytest -q
 ```
 
-105 个单测，覆盖所有 schemas、gates、conflict 检测、state_machine 五状态、trade_gate 表格、端到端 pipeline。
+113 个单测，覆盖所有 schemas、gates、conflict 检测、state_machine 五状态、trade_gate 表格、JsonlSource、端到端 pipeline。
+
+> 同事拿到的就是这个仓库。不需要 docker / mongo / Tushare 也能跑 —— 用 `JsonlSource` 喂 jsonl 即可（见 [Quickstart](#quickstart-同事零配置)）。
 
 ---
 
@@ -114,6 +117,73 @@ policy-gate trade --industry 光伏设备 --at 2024-09-30 --action BUY
 # 6. 端到端 demo（2024 全年 + 三个验证场景）
 policy-gate demo
 ```
+
+## Quickstart 同事零配置
+
+不依赖 mongo / docker。前提：拿到一份 `policy_events_v2.jsonl`（+ 可选 `policy_documents_v2.jsonl`）。
+
+```python
+from datetime import datetime, timezone
+from policy_gate.adapters.jsonl_source import JsonlSource, load_documents
+from policy_gate.memory.store import InMemoryStore
+from policy_gate.pipeline import ingest, evaluate_trade
+
+src = JsonlSource("policy_events_v2.jsonl")
+docs = load_documents("policy_documents_v2.jsonl")  # 可选：按 source_doc_id 反查原文
+
+store = InMemoryStore()
+ingest(src, store)
+
+adj = evaluate_trade(
+    industry="电力设备",
+    now=datetime(2024, 12, 31, tzinfo=timezone.utc),
+    original_action="BUY",
+    store=store,
+)
+# adj.adjusted_action  / adj.confidence_multiplier / adj.veto / adj.reason
+```
+
+想持久化记忆库，把 `InMemoryStore()` 换成 `MongoStore(client[db_name])` 即可（接口完全一致）。
+
+---
+
+## 融入上层 agent 系统（policy_agent 等）
+
+policy_gate 是个普通 Python 包。在上层项目的 `pyproject.toml` / `requirements.txt` 里加一行：
+
+```toml
+# pyproject.toml
+[project]
+dependencies = [
+    "policy-gate @ git+https://github.com/KevinZou2023/policy_gate.git@main",
+    # 或本地路径：  "policy-gate @ file:///E:/policy_gate"
+    # 或固定 tag：  "policy-gate @ git+https://github.com/KevinZou2023/policy_gate.git@v0.1.0"
+]
+```
+
+在上层调用点（如 trader agent 决策前）：
+
+```python
+from policy_gate.adapters.jsonl_source import JsonlSource
+from policy_gate.memory.mongo_store import MongoStore
+from policy_gate.pipeline import evaluate_trade
+
+# 上层 app 启动时 init 一次
+_store = MongoStore(mongo_client["policy_gate_db"])
+# 离线已 ingest 过的话，下面这一步可省略
+# ingest(JsonlSource("policy_events_v2.jsonl"), _store)
+
+def policy_gated_action(industry, decision_date, proposed_action) -> str:
+    adj = evaluate_trade(industry, decision_date, proposed_action, _store)
+    if adj.veto:
+        return "HOLD"  # 政策反转 → 否决买入
+    # 也可以把 adj.confidence_multiplier 乘到自己的 confidence 上
+    return adj.adjusted_action
+```
+
+policy_gate 不直接下单、不接 LLM、不持久化上层状态 —— 上层完全决定怎么用门控输出。
+
+---
 
 ## 导出 / 分发数据（不用 mongo 也能跑）
 
