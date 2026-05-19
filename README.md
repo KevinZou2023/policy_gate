@@ -115,6 +115,33 @@ policy-gate trade --industry 光伏设备 --at 2024-09-30 --action BUY
 policy-gate demo
 ```
 
+## 导出 / 分发数据（不用 mongo 也能跑）
+
+把上游已经清洗+结构化的 v2 政策数据导出成两个 jsonl 文件，连同原文一起给别人：
+
+```powershell
+python -m scripts.export_events --out exports --since 2024-01-01 --until 2025-12-31
+# -> exports/policy_events_v2.jsonl     ≈ 2.5 MB / 4400 行 PolicyEvent
+# -> exports/policy_documents_v2.jsonl  ≈ 10 MB / 1550 行原文（title + content_clean + publish_date）
+```
+
+接收方不需要 mongo，直接用 `JsonlSource` 喂入 policy_gate：
+
+```python
+from policy_gate.adapters.jsonl_source import JsonlSource, load_documents
+from policy_gate.memory.store import InMemoryStore  # 或 MongoStore 写自己的库
+from policy_gate.pipeline import ingest, tick_industry, evaluate_trade
+
+source = JsonlSource("exports/policy_events_v2.jsonl")
+docs = load_documents("exports/policy_documents_v2.jsonl")  # 可选，按 source_doc_id 反查原文
+
+store = InMemoryStore()
+ingest(source, store)
+state = tick_industry("电力设备", datetime(2024, 12, 31, tzinfo=timezone.utc), store)
+adj = evaluate_trade("电力设备", state.snapshot_at, "BUY", store)
+# 想看到 evidence 出处？docs[event.source_doc_id]["content_clean"]
+```
+
 ---
 
 ## 关键参数（`.env` 可覆盖）
