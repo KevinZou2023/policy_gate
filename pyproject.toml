@@ -1,0 +1,42 @@
+[project]
+name = "policy-gate"
+version = "0.1.0"
+description = "Conflict-Aware Hierarchical Policy Memory Gate"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "pymongo>=4.6",
+    "typer>=0.12",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "mongomock>=4.1",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+policy-gate = "policy_gate.cli:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["policy_gate*"]
+exclude = ["tests*", "scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]
