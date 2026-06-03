@@ -28,6 +28,13 @@ def _env_str(name: str, default: str) -> str:
     return os.getenv(name) or default
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class Config:
     # MongoDB — credentials must come from .env; default is unauth localhost,
@@ -56,6 +63,15 @@ class Config:
         "STATE_REVERSED_NEW_CELL_INTENSITY_MIN", 0.5
     )
     state_reversed_min_supersedes: int = _env_int("STATE_REVERSED_MIN_SUPERSEDES", 2)
+
+    # bias aggregation: compute long/mid/short_bias over active + recently
+    # superseded/decayed cells (historical, suppressed) so opposing evidence
+    # isn't erased from the bias. Without this, a sector whose active layer is
+    # one-sided (e.g. policy-supported real estate / pharma, where positive
+    # cells supersede negatives into 'historical') pins bias at ±1.0 all the
+    # time — losing all resolution. Set BIAS_LEGACY_ACTIVE_ONLY=1 to restore the
+    # old active-only behavior (for reproducing pre-fix backtests).
+    bias_legacy_active_only: bool = _env_bool("BIAS_LEGACY_ACTIVE_ONLY", False)
 
     def half_life_days(self, period: str) -> int:
         return {

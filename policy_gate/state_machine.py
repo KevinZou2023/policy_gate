@@ -19,7 +19,34 @@ def compute_state(
     now: datetime,
 ) -> PolicyState:
     active = store.find_cells(industry=industry, statuses=("active",))
-    by_period = _group_by_period(active)
+
+    # Bias reflects the recent balance of evidence, not just the cells that won
+    # the supersede contest. In a policy-supported-but-falling sector (real
+    # estate, pharma) frequent strong positives supersede negatives into
+    # 'historical'/'suppressed', leaving the active layer one-sided → the
+    # active-only bias pins at ±1.0 with no resolution. Including the non-active
+    # cells (whose intensity is already forget-gate-decayed, so stale ones
+    # contribute ~0) keeps opposing evidence in the signal. _decide_state and
+    # _compute_confidence still use the active set only.
+    if CONFIG.bias_legacy_active_only:
+        bias_cells = active
+    else:
+        # active + non-active cells still above the forget threshold. Keeping
+        # superseded-but-strong opposing cells is the whole point (they carry
+        # the negative evidence that supersede pushed out of the active layer);
+        # but cells decayed below the threshold are genuinely faded, so drop
+        # them — otherwise a lone stale cell pegs the scale-invariant
+        # score/total ratio at ±1.0 (regression caught by the long-decay test).
+        floor = CONFIG.intensity_historical_threshold
+        nonactive = [
+            c
+            for c in store.find_cells(
+                industry=industry, statuses=("historical", "suppressed")
+            )
+            if c.intensity >= floor
+        ]
+        bias_cells = list(active) + nonactive
+    by_period = _group_by_period(bias_cells)
 
     long_bias = _weighted_direction(by_period["long"])
     mid_bias = _weighted_direction(by_period["mid"])
